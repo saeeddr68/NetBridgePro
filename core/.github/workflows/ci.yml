@@ -1,0 +1,168 @@
+name: NetBridge Pro CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Go environment
+        run: go version
+
+      - name: Verify formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          files="$(gofmt -l cmd internal)"
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files"
+            exit 1
+          fi
+
+      - name: Isolated MUX pressure diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '=== RUNNER RESOURCES ==='
+          nproc
+          free -m
+          ulimit -n
+          go env GOOS GOARCH
+          echo '=== ISOLATED 512 STREAM TEST ==='
+          go test -v -count=1 -run '^TestMuxRuntimePressure$/^Streams512$' ./cmd/netbridge
+      - name: Run unit tests
+        run: go test -count=1 ./...
+
+      - name: MUX admission race validation
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          gcc --version
+          go env CGO_ENABLED
+          go test -race -v -count=10 -timeout=5m -run '^Test(Reservation|ManagedOpen|Manager.*Shutdown|Admission)' ./internal/multiplex
+      - name: Adaptive buffer and decoder race regression
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          go test -race -v -count=10 -timeout=5m -run '^Test(Decoder|Buffer|ReusableReader|PublicReader)' ./internal/protocol ./internal/multiplex
+
+      - name: Full protocol and multiplex race validation
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          go test -race -count=1 -timeout=10m ./internal/protocol ./internal/multiplex
+
+      - name: 512-stream MUX race pressure
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euo pipefail
+          echo '=== RACE PRESSURE RESOURCES ==='
+          nproc
+          free -m
+          ulimit -n
+          go test -race -v -count=1 -timeout=8m -run '^TestMuxRuntimePressure$/^Streams512$' ./cmd/netbridge
+
+
+      - name: Static analysis
+        run: go vet ./...
+
+      - name: Validate Bash installer
+        run: bash -n scripts/netbridge.sh
+
+  build:
+    name: Build ${{ matrix.os }}-${{ matrix.arch }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            binary: netbridge-linux-amd64
+          - os: linux
+            arch: arm64
+            binary: netbridge-linux-arm64
+          - os: windows
+            arch: amd64
+            binary: netbridge-windows-amd64.exe
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Compile
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: '0'
+          OUTPUT: ${{ matrix.binary }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          go build -trimpath -o "output/$OUTPUT" ./cmd/netbridge
+          test -s "output/$OUTPUT"
+
+      - name: Generate checksum
+        env:
+          OUTPUT: ${{ matrix.binary }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output
+          sha256sum "$OUTPUT" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: netbridge-${{ matrix.os }}-${{ matrix.arch }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

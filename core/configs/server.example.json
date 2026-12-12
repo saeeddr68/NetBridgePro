@@ -1,0 +1,13 @@
+{
+    "role": "server",
+    "listen": ":8443",
+    "pool_size": 8,
+    "mappings": [
+        {
+            "name": "example",
+            "protocol": "tcp",
+            "listen": ":8080",
+            "target": "127.0.0.1:8080"
+        }
+    ]
+}

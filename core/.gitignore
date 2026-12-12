@@ -1,0 +1,58 @@
+dist/*
+!dist/.gitkeep
+backups/*
+!backups/.gitkeep
+*.exe
+*.log
+*.key
+*.pem
+.env
+configs/*.local.json
+
+/release-clean/
+/release-performance/
+
+
+# NetBridge generated deployment protection
+/deployment/
+/deployments/
+/netbridge-deployment-*/
+/netbridge-import-*/
+foreign-client.tar.gz
+netbridge-backup-*.tar.gz
+
+# Private credentials and local environment
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+credentials.json
+secrets.json
+
+# Local databases and runtime state
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
+
+# Local release archives
+*.bundle
+netbridge-linux-*.tar.gz
+netbridge-linux-amd64
+netbridge-linux-arm64
+
+# Local editor and temporary files
+.vscode/
+.idea/
+*.tmp
+*.bak
+*.swp

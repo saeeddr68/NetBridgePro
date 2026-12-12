@@ -1,0 +1,14 @@
+/releases/*
+/backups/
+/dist/
+*.exe
+*.log
+*.bundle
+*.zip
+*.tar.gz
+*.key
+*.pem
+*.crt
+*.p12
+.env
+.env.*
